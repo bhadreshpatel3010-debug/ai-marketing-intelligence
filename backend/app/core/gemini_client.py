@@ -4,33 +4,11 @@ from typing import AsyncGenerator, Type, TypeVar
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from app.core.config import Settings, get_settings
+
 T = TypeVar("T", bound=BaseModel)
-
-
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-    APP_NAME: str = "AI Marketing Intelligence Platform"
-    GEMINI_API_KEY: str
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/marketing_ai"
-    JWT_SECRET: str = "change-this-in-production-to-a-long-random-secret"
-    JWT_ALGORITHM: str = "HS256"
-    MQTT_BROKER: str = "localhost"
-    MQTT_PORT: int = 1883
-
-    # Free-tier Google Gemini model routing
-    REASONING_MODEL: str = "gemini-3.8-flash"
-    FAST_MODEL: str = "gemini-3.5-flash-lite"
-    EMBEDDING_MODEL: str = "gemini-embedding-2"
-    EMBEDDING_DIM: int = 768
-
-
-@lru_cache
-def get_settings() -> Settings:
-    return Settings()
 
 
 class GeminiService:
@@ -49,7 +27,6 @@ class GeminiService:
         use_fast_model: bool = False,
         temperature: float = 0.1,
     ) -> T:
-        """Generates validated Pydantic JSON output using Gemini Structured Outputs."""
         model = self.settings.FAST_MODEL if use_fast_model else self.settings.REASONING_MODEL
         response = await self.client.aio.models.generate_content(
             model=model,
@@ -71,7 +48,6 @@ class GeminiService:
         use_fast_model: bool = False,
         temperature: float = 0.4,
     ) -> str:
-        """Generates standard text responses asynchronously."""
         model = self.settings.FAST_MODEL if use_fast_model else self.settings.REASONING_MODEL
         response = await self.client.aio.models.generate_content(
             model=model,
@@ -88,7 +64,6 @@ class GeminiService:
         prompt: str,
         system_instruction: str = "",
     ) -> AsyncGenerator[str, None]:
-        """Streams tokens for real-time SSE Copilot responses."""
         stream = await self.client.aio.models.generate_content_stream(
             model=self.settings.REASONING_MODEL,
             contents=prompt,
@@ -103,7 +78,6 @@ class GeminiService:
 
     @retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=1.5, min=2, max=15))
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        """Generates 768-dim vectors for pgvector storage and retrieval."""
         if not texts:
             return []
         result = await self.client.aio.models.embed_content(
